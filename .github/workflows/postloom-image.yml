@@ -14,7 +14,10 @@ permissions:
 
 jobs:
   image:
-    runs-on: ubuntu-latest
+    # The org's self-hosted runner, like our other repos. Only tags and manual runs
+    # start this job (both need write access), so forks can't run code on it.
+    runs-on: self-hosted
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
