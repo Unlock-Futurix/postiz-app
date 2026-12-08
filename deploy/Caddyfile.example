@@ -1,0 +1,9 @@
+# Add to the existing Caddyfile (Caddy shares the caddy_net network with the postiz container).
+app.postloom.unlockfuturix.com {
+	reverse_proxy postiz:5000
+}
+
+# Keep the old host working for a while (old OAuth redirect URIs, bookmarks).
+content.unlockfuturix.com {
+	redir https://app.postloom.unlockfuturix.com{uri} permanent
+}

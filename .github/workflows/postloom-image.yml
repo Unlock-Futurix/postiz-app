@@ -1,0 +1,43 @@
+name: Postloom image
+
+# Builds the rebranded image for the VPS. Tag a release `postloom-v1.0.0` (or run it by hand)
+# and pull ghcr.io/unlock-futurix/postloom:<tag> on the server.
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'postloom-v*'
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the rebrand still applies to this upstream version
+        run: node branding/apply.mjs --dry-run
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile.postloom
+          platforms: linux/amd64
+          push: true
+          build-args: NEXT_PUBLIC_VERSION=${{ github.ref_name }}
+          tags: |
+            ghcr.io/unlock-futurix/postloom:${{ github.ref_name }}
+            ghcr.io/unlock-futurix/postloom:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
