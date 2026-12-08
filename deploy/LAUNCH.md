@@ -21,20 +21,53 @@ git tag postloom-v1.0.0 && git push origin postloom-v1.0.0
 Upstream's own workflows (`build-containers.yml`, `build-extension.yaml`, `publish-extension.yml`, …) target
 gitroomhq's registry and stores. Disable them in GitHub → Actions instead of editing them, so upstream merges stay clean.
 
-## 2. Move the VPS from content.unlockfuturix.com
+## 2. Set up the VPS
 
-1. DNS: `app.postloom` A/AAAA record to the VPS (DNS only, Caddy issues the certificate).
-2. In the server's Postiz folder, keep the old `docker-compose.yml` as a backup, then copy
-   `deploy/docker-compose.yml` and `deploy/dynamicconfig/` there.
-3. Create `.env` from `deploy/.env.example`. Copy **`JWT_SECRET` and the Postgres password from the old compose**.
-   Generate `ENCRYPTION_KEY` (`openssl rand -base64 32`) and keep a copy somewhere safe.
-4. Add the `Caddyfile.example` blocks to Caddy and reload it.
-5. `docker compose pull && docker compose up -d`. Keep `name: postiz`, so the existing volumes are reused.
-6. Encrypt the tokens stored before step 3: start `encryptTokensWorkflow` once on task queue `main`.
-7. Update every platform's OAuth redirect URI to `https://app.postloom.unlockfuturix.com/integrations/social/<platform>`
-   and reconnect channels if a platform asks.
-8. Stripe: add the webhook `https://app.postloom.unlockfuturix.com/api/stripe`, then put the keys in `.env`.
-   Plan prices come from `branding/brand.json` → `plans` (rebuild the image after changing them).
+Needs Docker with Compose v2, about 3 GB of free RAM, and Caddy running on the `caddy_net` network.
+
+1. **DNS**: in Cloudflare, an A record `app.postloom` → the VPS IP, **DNS only** (Caddy issues the certificate).
+2. **R2**: create a bucket and connect a custom domain to it (e.g. `media.postloom.unlockfuturix.com`; TikTok
+   won't verify an `r2.dev` URL). Create an R2 API token with Object Read & Write on the bucket. If browser
+   uploads fail, add a CORS rule allowing `GET` and `PUT` from `https://app.postloom.unlockfuturix.com`.
+3. **Files**: copy `deploy/docker-compose.yml`, `deploy/dynamicconfig/` and `deploy/.env.example` to a folder
+   on the server (e.g. `~/postloom`).
+4. **`.env`**: `cp .env.example .env && chmod 600 .env`, then fill it. The comments say how to generate
+   `JWT_SECRET`, `POSTGRES_PASSWORD` and `ENCRYPTION_KEY`; back those three up. Leave the Stripe keys empty.
+5. **Image access**: make the `postloom` package public (GitHub → Unlock-Futurix → Packages → postloom →
+   Package settings), or `docker login ghcr.io` on the server with a token that has `read:packages`.
+6. **Caddy**: add the `Caddyfile.example` block and reload Caddy.
+7. **Start**: `docker compose pull && docker compose up -d`. The first start takes 2–3 minutes (Temporal sets up
+   its database first); wait until `docker compose ps` shows `postiz` as `healthy`.
+   If it doesn't: `docker compose logs -f postiz temporal`.
+8. **First account**: sign up at https://app.postloom.unlockfuturix.com, then make yourself super admin:
+   ```bash
+   docker exec -it postiz-postgres psql -U postiz-user -d postiz-db-local \
+     -c "UPDATE \"User\" SET \"isSuperAdmin\" = true WHERE email = 'you@example.com';"
+   ```
+9. **Channels**: set each platform app's redirect URI to
+   `https://app.postloom.unlockfuturix.com/integrations/social/<platform>`, connect it in Postloom and post a test.
+10. **Backups**: nothing backs up the database yet. Schedule a nightly
+    `docker exec postiz-postgres pg_dump -U postiz-user postiz-db-local` to storage off the VPS.
+
+**Billing is off for now.** With `STRIPE_PUBLISHABLE_KEY` empty, every workspace gets the top plan with no
+channel limit and there is no Billing page. Registration is still open, so anyone who signs up uses it free.
+
+To turn billing on later: add the Stripe webhook `https://app.postloom.unlockfuturix.com/api/stripe` with
+`customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted` and
+`invoice.payment_succeeded`; put the publishable key, secret key and webhook signing secret (`STRIPE_SIGNING_KEY`)
+in `.env`; `docker compose up -d`. Existing workspaces then drop to the free tier until they subscribe, so tell
+users first. Run one checkout with test keys before switching to live keys. Plan prices come from
+`branding/brand.json` → `plans` (rebuild the image after changing them).
+
+**Email is off for now.** With `EMAIL_PROVIDER` empty, new accounts are active straight away (no activation
+email), and nothing is emailed: no password resets, team invites or notification digests. Someone who forgets
+their password can't reset it until email is on.
+
+To turn email on later: verify the sending domain in Resend, create an API key, set `EMAIL_PROVIDER=resend`,
+`RESEND_API_KEY` and `EMAIL_FROM_ADDRESS` in `.env`, then `docker compose up -d`. New sign-ups then need to click
+the activation email; accounts created before stay active.
+
+Updating: tag a release (section 1), then `docker compose pull && docker compose up -d` on the server.
 
 **Rotate the TikTok client secret**: the old one was shared in a chat.
 

@@ -1,10 +1,10 @@
 # Postloom — app.postloom.unlockfuturix.com
 #
-# Based on the compose that ran Postiz at content.unlockfuturix.com. Secrets live in
-# deploy/.env next to this file (gitignored, copy .env.example); this file is public.
+# Setup: deploy/LAUNCH.md section 2. Secrets live in .env next to this file (gitignored,
+# copy .env.example); this file is public.
 #
-# The project name pins the volume names: keep `name: postiz` so the existing data volumes
-# (postiz_postgres-volume, ...) are reused. Renaming it would start with empty volumes.
+# The project name pins the volume names (postiz_postgres-volume, ...): renaming it later
+# would start with empty volumes.
 #
 # NEVER run `docker compose down -v` / `--volumes`, or `docker volume prune`: those delete
 # the data. Plain `docker compose down` / `up -d` never touches volumes.
@@ -43,8 +43,7 @@ services:
       EXCLUDE_QUEUE: 'devto,discord,dribbble,wrapcast,gmb,hashnode,kick,lemmy,listmonk,mastodon,medium,mewe,moltbook,nostr,skool,slack,telegram,tumblr,twitch,vk,whop,wordpress'
 
       # === Channel tokens encrypted at rest (the privacy policy promises this) ===
-      # Keep ENCRYPTION_KEY safe: without it every channel must be reconnected. Encrypt the
-      # tokens stored before this was set by starting encryptTokensWorkflow once (queue "main").
+      # Keep ENCRYPTION_KEY safe: without it every channel must be reconnected.
       ENCRYPTION_PROVIDER: 'local'
       ENCRYPTION_KEY: ${ENCRYPTION_KEY:?set ENCRYPTION_KEY in .env (openssl rand -base64 32)}
 
@@ -57,17 +56,19 @@ services:
       CLOUDFLARE_BUCKETNAME: ${CLOUDFLARE_BUCKETNAME}
       CLOUDFLARE_BUCKET_URL: ${CLOUDFLARE_BUCKET_URL}
       CLOUDFLARE_REGION: 'auto'
-      # Old uploads from the local-disk days are still served from here.
+      # Uploads go to R2; a few code paths still read local files from here.
       UPLOAD_DIRECTORY: '/uploads'
       NEXT_PUBLIC_UPLOAD_DIRECTORY: '/uploads'
 
       # === Email (sign-up activation, password reset, digests) ===========
-      EMAIL_PROVIDER: 'resend'
+      # Off while EMAIL_PROVIDER is empty: sign-ups are active at once, nothing is emailed.
+      EMAIL_PROVIDER: ${EMAIL_PROVIDER:-}
       RESEND_API_KEY: ${RESEND_API_KEY}
       EMAIL_FROM_ADDRESS: ${EMAIL_FROM_ADDRESS}
       EMAIL_FROM_NAME: 'Postloom'
 
       # === Billing: Stripe ==================================================
+      # Off while STRIPE_PUBLISHABLE_KEY is empty (every workspace gets the top plan).
       # Webhook: https://app.postloom.unlockfuturix.com/api/stripe
       STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY}
       STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
@@ -254,7 +255,7 @@ networks:
   temporal-network:
     driver: bridge
     name: temporal-network
-  # The existing Caddy network (created by the Caddy/n8n/Vaultwarden stack).
+  # The Caddy network, created by the Caddy/n8n/Vaultwarden stack.
   caddy-net:
     external: true
     name: caddy_net
