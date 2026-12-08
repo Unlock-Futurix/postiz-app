@@ -16,6 +16,7 @@ import {
   ValidityMedia,
 } from '@gitroom/nestjs-libraries/integrations/social.abstract';
 import { TikTokDto } from '@gitroom/nestjs-libraries/dtos/posts/providers-settings/tiktok.dto';
+import { tiktokCommercialContentError } from '@gitroom/nestjs-libraries/integrations/social/tiktok.provider';
 import { timer } from '@gitroom/helpers/utils/timer';
 import { hasExtension } from '@gitroom/helpers/utils/has.extension';
 import { Integration } from '@prisma/client';
@@ -70,8 +71,14 @@ export class TiktokBusinessProvider
   }
 
   override async checkValidity(
-    items: Array<ValidityMedia[]>
+    items: Array<ValidityMedia[]>,
+    settings: any
   ): Promise<string | true> {
+    const commercialError = tiktokCommercialContentError(settings);
+    if (commercialError) {
+      return commercialError;
+    }
+
     const [firstItems] = items ?? [];
     if ((firstItems?.length ?? 0) === 0) {
       return 'No video / images selected';

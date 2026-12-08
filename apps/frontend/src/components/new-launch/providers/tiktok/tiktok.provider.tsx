@@ -2,8 +2,12 @@
 
 import {
   FC,
+  ReactNode,
+  useEffect,
   useMemo,
+  useState,
 } from 'react';
+import useSWR from 'swr';
 import {
   PostComment,
   withProvider,
@@ -19,11 +23,69 @@ import { Input } from '@gitroom/react/form/input';
 import { TiktokPreview } from '@gitroom/frontend/components/new-launch/providers/tiktok/tiktok.preview';
 import { TikTokMusicSelector } from '@gitroom/frontend/components/new-launch/providers/tiktok/tiktok.music';
 import { TikTokLocationSelector } from '@gitroom/frontend/components/new-launch/providers/tiktok/tiktok.location';
+import { useCustomProviderFunction } from '@gitroom/frontend/components/launches/helpers/use.custom.provider.function';
+import { useMediaDirectory } from '@gitroom/react/helpers/use.media.directory';
+
+type CreatorInfo = {
+  nickname: string;
+  username: string;
+  privacyLevelOptions: string[];
+  commentDisabled: boolean;
+  duetDisabled: boolean;
+  stitchDisabled: boolean;
+  maxVideoPostDurationSec: number;
+};
+
+// TikTok Direct Post rules: the form follows what TikTok allows this creator
+// right now. `false` means TikTok refused (e.g. the creator can't post now).
+const useTikTokCreatorInfo = (enabled: boolean) => {
+  const { integration } = useIntegration();
+  const customFunc = useCustomProviderFunction();
+  return useSWR<CreatorInfo | false>(
+    enabled && integration?.id ? `tiktok-creator-info-${integration.id}` : null,
+    () => customFunc.get('creatorInfo'),
+    { revalidateOnFocus: false }
+  );
+};
+
+// The server can't read a video's length, so the editor checks it.
+const useVideoDuration = (path?: string) => {
+  const [duration, setDuration] = useState<number>();
+  useEffect(() => {
+    setDuration(undefined);
+    if (!path) {
+      return;
+    }
+    const video = document.createElement('video');
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => setDuration(video.duration);
+    video.src = path;
+    return () => {
+      video.onloadedmetadata = null;
+      video.removeAttribute('src');
+    };
+  }, [path]);
+  return duration;
+};
+
+// Checkbox has no disabled state: grey it out and keep the hint on hover.
+const Locked: FC<{ locked: boolean; hint?: string; children: ReactNode }> = ({
+  locked,
+  hint,
+  children,
+}) => (
+  <div
+    title={locked ? hint : undefined}
+    className={clsx(locked && 'opacity-50 cursor-not-allowed')}
+  >
+    <div className={clsx(locked && 'pointer-events-none')}>{children}</div>
+  </div>
+);
 
 const TikTokSettings: FC<{
   values?: any;
 }> = (props) => {
-  const { watch, register } = useSettings();
+  const { watch, register, setValue } = useSettings();
   const { value, integration } = useIntegration();
   const t = useT();
 
@@ -44,6 +106,44 @@ const TikTokSettings: FC<{
   const brand_content_toggle = watch('brand_content_toggle');
   const content_posting_method = watch('content_posting_method');
   const isUploadMode = content_posting_method === 'UPLOAD';
+  const privacy_level = watch('privacy_level');
+
+  // tiktok-business shares this form but has no creatorInfo function.
+  const { data: creatorInfo } = useTikTokCreatorInfo(!isBusiness);
+  const creator = creatorInfo || undefined;
+  const mediaDir = useMediaDirectory();
+  const videoPath = isVideo ? value?.[0]?.image?.[0]?.path : undefined;
+  const videoDuration = useVideoDuration(
+    videoPath ? mediaDir.set(videoPath) : undefined
+  );
+  const videoTooLong =
+    !!creator?.maxVideoPostDurationSec &&
+    !!videoDuration &&
+    videoDuration > creator.maxVideoPostDurationSec;
+
+  // Interactions the creator turned off in TikTok can't be switched on here,
+  // and a saved privacy level TikTok no longer offers has to be picked again.
+  useEffect(() => {
+    if (creator?.commentDisabled) setValue('comment', false);
+    if (creator?.duetDisabled) setValue('duet', false);
+    if (creator?.stitchDisabled) setValue('stitch', false);
+    if (
+      privacy_level &&
+      creator?.privacyLevelOptions &&
+      !creator.privacyLevelOptions.includes(privacy_level)
+    ) {
+      setValue('privacy_level', '');
+    }
+  }, [creator, privacy_level, setValue]);
+
+  const brandedPrivateHint = t(
+    'tiktok_branded_content_private',
+    'Branded content visibility cannot be set to private.'
+  );
+  const interactionOffHint = t(
+    'tiktok_interaction_turned_off',
+    'Turned off in this account\'s TikTok settings.'
+  );
 
   // TikTok ignores every setting except the title / content when the posting
   // method is UPLOAD, so we hide them rather than pretend they apply. The fields
@@ -65,7 +165,7 @@ const TikTokSettings: FC<{
     );
   }, [hasMedia, isUploadMode, isVideo, t]);
 
-  const privacyLevel = [
+  const allPrivacyLevels = [
     {
       value: 'PUBLIC_TO_EVERYONE',
       label: t('public_to_everyone', 'Public to everyone'),
@@ -83,6 +183,11 @@ const TikTokSettings: FC<{
       label: t('self_only', 'Self only'),
     },
   ];
+  const privacyLevel = creator?.privacyLevelOptions
+    ? allPrivacyLevels.filter((p) =>
+        creator.privacyLevelOptions.includes(p.value)
+      )
+    : allPrivacyLevels;
   const contentPostingMethod = [
     {
       value: 'DIRECT_POST',
@@ -132,6 +237,29 @@ const TikTokSettings: FC<{
           <div>{tiktokRestrictionNotice}</div>
         </div>
       )}
+      {!isUploadMode && creatorInfo === false && (
+        <div className="bg-tableBorder p-[10px] mb-[18px] rounded-[10px] text-[13px] text-red-600 text-balance">
+          {t(
+            'tiktok_creator_cannot_post',
+            'TikTok is not accepting posts from this account right now. Please try again later.'
+          )}
+        </div>
+      )}
+      {!isUploadMode && videoTooLong && (
+        <div className="bg-tableBorder p-[10px] mb-[18px] rounded-[10px] text-[13px] text-red-600 text-balance">
+          {t(
+            'tiktok_video_too_long',
+            'This video is longer than this TikTok account can post ({{max}} seconds). Please use a shorter video.',
+            { max: creator?.maxVideoPostDurationSec }
+          )}
+        </div>
+      )}
+      {!!creator?.nickname && (
+        <div className="text-[14px] mb-[18px]">
+          {t('tiktok_posting_as', 'Posting to')}{' '}
+          <span className="font-[600]">{creator.nickname}</span>
+        </div>
+      )}
       {isTitle && <Input label="Title" {...register('title')} maxLength={89} />}
       <div className={directPostOnly}>
         <Select
@@ -142,11 +270,20 @@ const TikTokSettings: FC<{
           })}
         >
           <option value="">{t('select', 'Select')}</option>
-          {privacyLevel.map((item) => (
-            <option key={item.value} value={item.value}>
-              {item.label}
-            </option>
-          ))}
+          {privacyLevel.map((item) => {
+            const locked =
+              item.value === 'SELF_ONLY' && !!brand_content_toggle;
+            return (
+              <option
+                key={item.value}
+                value={item.value}
+                disabled={locked}
+                title={locked ? brandedPrivateHint : undefined}
+              >
+                {item.label}
+              </option>
+            );
+          })}
         </Select>
       </div>
       <div className="text-[14px] mt-[10px] mb-[18px] text-balance">
@@ -228,22 +365,26 @@ const TikTokSettings: FC<{
           {t('tiktok_video_features', 'Video features')}
         </div>
         <div className="flex gap-[40px]">
-          <Checkbox
-            variant="hollow"
-            label={t('label_duet', 'Allow Duet')}
-            disabled={isUploadMode}
-            {...register('duet', {
-              value: false,
-            })}
-          />
-          <Checkbox
-            label={t('label_stitch', 'Allow Stitch')}
-            variant="hollow"
-            disabled={isUploadMode}
-            {...register('stitch', {
-              value: false,
-            })}
-          />
+          <Locked locked={!!creator?.duetDisabled} hint={interactionOffHint}>
+            <Checkbox
+              variant="hollow"
+              label={t('label_duet', 'Allow Duet')}
+              disabled={isUploadMode}
+              {...register('duet', {
+                value: false,
+              })}
+            />
+          </Locked>
+          <Locked locked={!!creator?.stitchDisabled} hint={interactionOffHint}>
+            <Checkbox
+              label={t('label_stitch', 'Allow Stitch')}
+              variant="hollow"
+              disabled={isUploadMode}
+              {...register('stitch', {
+                value: false,
+              })}
+            />
+          </Locked>
           <Checkbox
             label={t('video_made_with_ai', 'Video made with AI')}
             variant="hollow"
@@ -255,14 +396,16 @@ const TikTokSettings: FC<{
         </div>
         <hr className="my-[15px] mb-[25px] border-tableBorder" />
         <div className="flex flex-col gap-[20px]">
-          <Checkbox
-            label={t('label_comments', 'Allow Comments')}
-            variant="hollow"
-            disabled={isUploadMode}
-            {...register('comment', {
-              value: false,
-            })}
-          />
+          <Locked locked={!!creator?.commentDisabled} hint={interactionOffHint}>
+            <Checkbox
+              label={t('label_comments', 'Allow Comments')}
+              variant="hollow"
+              disabled={isUploadMode}
+              {...register('comment', {
+                value: false,
+              })}
+            />
+          </Locked>
           <Checkbox
             variant="hollow"
             label={t('label_disclose_video_content', 'Disclose Video Content')}
@@ -327,14 +470,19 @@ const TikTokSettings: FC<{
               'This video will be classified as Brand Organic.'
             )}
           </div>
-          <Checkbox
-            variant="hollow"
-            label={t('label_branded_content', 'Branded content')}
-            disabled={isUploadMode}
-            {...register('brand_content_toggle', {
-              value: false,
-            })}
-          />
+          <Locked
+            locked={privacy_level === 'SELF_ONLY'}
+            hint={brandedPrivateHint}
+          >
+            <Checkbox
+              variant="hollow"
+              label={t('label_branded_content', 'Branded content')}
+              disabled={isUploadMode}
+              {...register('brand_content_toggle', {
+                value: false,
+              })}
+            />
+          </Locked>
           <div className="text-balance my-[10px] text-[14px]">
             {t(
               'you_are_promoting_another_brand',
@@ -346,36 +494,44 @@ const TikTokSettings: FC<{
               'This video will be classified as Branded Content.'
             )}
           </div>
-          {!isUploadMode && (
-            <div className="my-[10px] text-[14px] text-balance">
+          {disclose && !brand_organic_toggle && !brand_content_toggle && (
+            <div className="my-[10px] text-[14px] text-red-600 text-balance">
               {t(
-                'by_posting_you_agree_to_tiktoks',
-                "By posting, you agree to TikTok's"
+                'tiktok_disclose_choose_one',
+                'You need to indicate if your content promotes yourself, a third party, or both.'
               )}
-              {[
-                (
-                  <a
-                    target="_blank"
-                    className="text-[#B69DEC] hover:underline"
-                    href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
-                  >
-                    {t('music_usage_confirmation', 'Music Usage Confirmation')}
-                  </a>
-                ),
-                brand_content_toggle ? <> {t('and', 'and')} </> : undefined,
-                brand_content_toggle ? (
-                  <a
-                    target="_blank"
-                    className="text-[#B69DEC] hover:underline"
-                    href="https://www.tiktok.com/legal/page/global/bc-policy/en"
-                  >
-                    {t('branded_content_policy', 'Branded Content Policy')}
-                  </a>
-                ) : undefined,
-              ].filter((f) => f)}
             </div>
           )}
         </div>
+        {!isUploadMode && (
+          <div className="my-[10px] text-[14px] text-balance">
+            {t(
+              'by_posting_you_agree_to_tiktoks',
+              "By posting, you agree to TikTok's"
+            )}
+            {[
+              (
+                <a
+                  target="_blank"
+                  className="text-[#B69DEC] hover:underline"
+                  href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en"
+                >
+                  {t('music_usage_confirmation', 'Music Usage Confirmation')}
+                </a>
+              ),
+              brand_content_toggle ? <> {t('and', 'and')} </> : undefined,
+              brand_content_toggle ? (
+                <a
+                  target="_blank"
+                  className="text-[#B69DEC] hover:underline"
+                  href="https://www.tiktok.com/legal/page/global/bc-policy/en"
+                >
+                  {t('branded_content_policy', 'Branded Content Policy')}
+                </a>
+              ) : undefined,
+            ].filter((f) => f)}
+          </div>
+        )}
       </div>
     </div>
   );

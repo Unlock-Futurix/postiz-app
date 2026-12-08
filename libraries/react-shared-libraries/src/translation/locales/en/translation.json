@@ -1141,5 +1141,11 @@
   "stop": "Stop",
   "tiktok_music_library_only": "Only trending tracks from TikTok's commercial music library can be attached here. Other TikTok sounds are not available.",
   "tiktok_music_preview_unavailable": "Preview unavailable",
-  "instagram_audio_preview_unavailable": "Preview unavailable"
+  "instagram_audio_preview_unavailable": "Preview unavailable",
+  "tiktok_creator_cannot_post": "TikTok is not accepting posts from this account right now. Please try again later.",
+  "tiktok_video_too_long": "This video is longer than this TikTok account can post ({{max}} seconds). Please use a shorter video.",
+  "tiktok_posting_as": "Posting to",
+  "tiktok_branded_content_private": "Branded content visibility cannot be set to private.",
+  "tiktok_interaction_turned_off": "Turned off in this account's TikTok settings.",
+  "tiktok_disclose_choose_one": "You need to indicate if your content promotes yourself, a third party, or both."
 }

@@ -24,6 +24,29 @@ import { createReadStream } from 'fs';
 import { getSsrfSafeDispatcher } from '@gitroom/nestjs-libraries/dtos/webhooks/ssrf.safe.dispatcher';
 import { Integration } from '@prisma/client';
 import { Rules } from '@gitroom/nestjs-libraries/chat/rules.description.decorator';
+import { DashboardFunction } from '@gitroom/nestjs-libraries/integrations/dashboard.function.decorator';
+
+// TikTok Direct Post rules for commercial content, shared with tiktok-business
+// (same post form). `disclose` is only sent by the dashboard form; UPLOAD
+// ignores these settings.
+export const tiktokCommercialContentError = (settings: any) => {
+  const isOn = (v: any) => v === true || String(v).toLowerCase() === 'true';
+  if (settings?.content_posting_method === 'UPLOAD') {
+    return undefined;
+  }
+  const branded = isOn(settings?.brand_content_toggle);
+  if (
+    isOn(settings?.disclose) &&
+    !branded &&
+    !isOn(settings?.brand_organic_toggle)
+  ) {
+    return 'You need to indicate if your content promotes yourself, a third party, or both';
+  }
+  if (branded && settings?.privacy_level === 'SELF_ONLY') {
+    return 'Branded content visibility cannot be set to private';
+  }
+  return undefined;
+};
 
 @Rules(
   [
@@ -54,8 +77,14 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
   }
 
   override async checkValidity(
-    items: Array<ValidityMedia[]>
+    items: Array<ValidityMedia[]>,
+    settings: any
   ): Promise<string | true> {
+    const commercialError = tiktokCommercialContentError(settings);
+    if (commercialError) {
+      return commercialError;
+    }
+
     const [firstItems] = items ?? [];
     if ((firstItems?.length ?? 0) === 0) {
       return 'No video / images selected';
@@ -437,6 +466,45 @@ export class TiktokProvider extends SocialAbstract implements SocialProvider {
 
     return {
       maxDurationSeconds: max_video_post_duration_sec,
+    };
+  }
+
+  // Direct Post UX rules: the post form shows the creator's nickname and only
+  // the privacy and interaction options TikTok allows for this creator right
+  // now. When the creator can't post, TikTok answers with an error and this
+  // returns false, so the form asks to try again later. Only an expired token
+  // propagates (the dashboard refreshes it); opening the editor must never
+  // disconnect the channel.
+  @DashboardFunction()
+  async creatorInfo(accessToken: string) {
+    const response = await this.fetch(
+      'https://open.tiktokapis.com/v2/post/publish/creator_info/query/',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json; charset=UTF-8',
+          Authorization: `Bearer ${accessToken}`,
+        },
+      },
+      'tiktok creator info'
+    ).catch((err) => {
+      if (err instanceof RefreshToken) {
+        throw err;
+      }
+      return undefined;
+    });
+    if (!response) {
+      return false;
+    }
+    const { data } = await response.json();
+    return {
+      nickname: data.creator_nickname as string,
+      username: data.creator_username as string,
+      privacyLevelOptions: data.privacy_level_options as string[],
+      commentDisabled: !!data.comment_disabled,
+      duetDisabled: !!data.duet_disabled,
+      stitchDisabled: !!data.stitch_disabled,
+      maxVideoPostDurationSec: data.max_video_post_duration_sec as number,
     };
   }
 

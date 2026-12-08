@@ -57,12 +57,12 @@ Direct Post UX in `apps/frontend/src/components/new-launch/providers/tiktok/tikt
 - [x] Interaction checkboxes start unchecked (Allow Comments was checked; fixed).
 - [x] "By posting, you agree to TikTok's Music Usage Confirmation" shown before every direct post (was only with branded content; fixed).
 - [x] Commercial content toggle off by default, "Your brand" / "Branded content" labels and Branded Content Policy link.
-- [ ] Privacy options come from `creator_info` → `privacy_level_options` (today a fixed list of four).
-- [ ] Show the creator's nickname; stop with "try again later" when creator_info says they can't post.
-- [ ] Grey out Duet/Stitch/Comment when creator_info disables them.
-- [ ] Block videos longer than `max_video_post_duration_sec` in the editor (the backend checks it at publish).
-- [ ] Disclosure on with neither box ticked → publishing disabled.
-- [ ] Branded content can't be `SELF_ONLY`: disable that option (hover text "Branded content visibility cannot be set to private").
+- [x] Privacy options come from `creator_info` → `privacy_level_options` (TikTok provider `creatorInfo`).
+- [x] Show the creator's nickname; "try again later" notice when creator_info says they can't post.
+- [x] Grey out Duet/Stitch/Comment when creator_info disables them.
+- [x] Videos longer than `max_video_post_duration_sec`: warning in the editor (checked in the browser; the server can't read video length).
+- [x] Disclosure on with neither box ticked → hint in the form, and `/posts/valid` refuses to schedule it.
+- [x] Branded content can't be `SELF_ONLY`: the option is disabled (hover text "Branded content visibility cannot be set to private"), and `/posts/valid` refuses it.
 - [x] No watermark or brand added to the media.
 
 Submission:
