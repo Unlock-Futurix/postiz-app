@@ -1,5 +1,8 @@
 # Add to the existing Caddyfile (Caddy shares the caddy_net network with the postiz container),
 # then reload Caddy. The DNS record must be DNS-only (not proxied) so Caddy can get the certificate.
 app.postloom.unlockfuturix.com {
+	# MCP sign-in is announced at the domain root, but the backend answers under /api
+	@mcp path /.well-known/oauth-* /mcp-oauth-*
+	rewrite @mcp /api{uri}
 	reverse_proxy postiz:5000
 }
